@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Heart Disease UCI — EDA Dashboard</title>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/prop-types@15/prop-types.min.js" crossorigin></script>
+<script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  html,body{margin:0;padding:0;background:#eee9dd;font-family:Helvetica,Arial,sans-serif;}
+  *{box-sizing:border-box;}
+  code{background:#00000010;padding:1px 5px;border-radius:3px;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState } = React;
+const {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  Cell, PieChart, Pie, Legend
+} = Recharts;
+
+// ---- Real values from the user's df.corr(), plus session t-test result ----
+const ageByGroup = [
+  { group: "No Disease", median: 52, q1: 44.75, q3: 59, min: 29, max: 76 },
+  { group: "Disease", median: 58, q1: 53, q3: 62, min: 35, max: 77 },
+];
+
+const sexDisease = [
+  { sex: "Female", NoDisease: 71, Disease: 25 },
+  { sex: "Male", NoDisease: 89, Disease: 112 },
+];
+
+const cpTypes = [
+  { name: "Typical Angina", value: 23 },
+  { name: "Atypical Angina", value: 49 },
+  { name: "Non-anginal Pain", value: 83 },
+  { name: "Asymptomatic", value: 142 },
+];
+
+const corrWithTarget = [
+  { var: "thalach (max HR)", corr: -0.4238 },
+  { var: "fbs", corr: 0.0032 },
+  { var: "chol", corr: 0.0803 },
+  { var: "trestbps", corr: 0.1535 },
+  { var: "restecg", corr: 0.1663 },
+  { var: "age", corr: 0.2271 },
+  { var: "sex", corr: 0.2785 },
+  { var: "slope", corr: 0.3330 },
+  { var: "cp", corr: 0.4089 },
+  { var: "exang", corr: 0.4214 },
+  { var: "oldpeak", corr: 0.4241 },
+  { var: "ca", corr: 0.4632 },
+  { var: "thal", corr: 0.5266 },
+];
+
+const dataIssues = [
+  { title: "Missing values", detail: "4 nulls in 'ca', 2 nulls in 'thal' — drop or impute before modeling." },
+  { title: "Target not binary", detail: "'num' ranges 0–4 (severity). Binarized here as target = (num > 0)." },
+  { title: "Dtype mismatch", detail: "sex, cp, fbs, restecg, exang, slope, thal are stored as int64 but are categorical." },
+  { title: "Possible outliers", detail: "chol has values above 400 mg/dl — check before using mean-based methods." },
+];
+
+const INK = "#1c2321";
+const PAPER = "#f6f3ec";
+const TEAL = "#2d6a63";
+const CORAL = "#c1543f";
+const MUTED = "#8a8378";
+const LINE = "#d8d2c4";
+
+// ---- Minimal inline icon set (no external icon library needed) ----
+const Icon = ({ path, size = 16, color = INK, fill = "none" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    {path}
+  </svg>
+);
+const HeartIcon = (p) => <Icon {...p} fill={p.color || CORAL} path={<path d="M20.8 4.6c-1.8-1.8-4.7-1.8-6.5 0L12 6.9l-2.3-2.3c-1.8-1.8-4.7-1.8-6.5 0-1.8 1.8-1.8 4.7 0 6.5L12 20.3l8.8-8.8c1.8-1.8 1.8-4.7 0-6.5z"/>} />;
+const AlertIcon = (p) => <Icon {...p} path={<><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></>} />;
+const ActivityIcon = (p) => <Icon {...p} path={<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>} />;
+const UsersIcon = (p) => <Icon {...p} path={<><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></>} />;
+const FlaskIcon = (p) => <Icon {...p} path={<><path d="M9 3h6"/><path d="M10 3v6.5L4.5 19a1.7 1.7 0 0 0 1.5 2.6h12a1.7 1.7 0 0 0 1.5-2.6L14 9.5V3"/></>} />;
+const DbIcon = (p) => <Icon {...p} path={<><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></>} />;
+
+function StatCard({ icon: IconComp, label, value, sub }) {
+  return (
+    <div style={{ background: PAPER, border: `1px solid ${LINE}`, borderRadius: 4, padding: "18px 20px", flex: 1, minWidth: 150 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+        <IconComp size={16} color={TEAL} />
+        <span style={{ fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: MUTED, fontFamily: "ui-monospace, monospace" }}>{label}</span>
+      </div>
+      <div style={{ fontSize: 28, fontWeight: 600, color: INK, fontFamily: "Georgia, serif", lineHeight: 1 }}>{value}</div>
+      {sub && <div style={{ fontSize: 12, color: MUTED, marginTop: 6 }}>{sub}</div>}
+    </div>
+  );
+}
+
+function SectionLabel({ n, title }) {
+  return (
+    <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 14 }}>
+      <span style={{ fontFamily: "ui-monospace, monospace", fontSize: 12, color: CORAL, fontWeight: 700 }}>{n}</span>
+      <h2 style={{ fontFamily: "Georgia, serif", fontSize: 19, color: INK, margin: 0, fontWeight: 600 }}>{title}</h2>
+      <div style={{ flex: 1, height: 1, background: LINE }} />
+    </div>
+  );
+}
+
+function AgeBoxplot() {
+  const W = 560, H = 220, PAD_L = 60, PAD_R = 30, PAD_T = 20, PAD_B = 30;
+  const minAge = 20, maxAge = 80;
+  const scaleY = (v) => PAD_T + (1 - (v - minAge) / (maxAge - minAge)) * (H - PAD_T - PAD_B);
+  const boxW = 90;
+  const centers = [PAD_L + 110, PAD_L + 320];
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 560 }}>
+      {[20, 30, 40, 50, 60, 70, 80].map((t) => (
+        <g key={t}>
+          <line x1={PAD_L} x2={W - PAD_R} y1={scaleY(t)} y2={scaleY(t)} stroke={LINE} strokeWidth={1} />
+          <text x={PAD_L - 10} y={scaleY(t) + 4} textAnchor="end" fontSize={11} fill={MUTED} fontFamily="ui-monospace, monospace">{t}</text>
+        </g>
+      ))}
+      {ageByGroup.map((g, i) => {
+        const cx = centers[i];
+        const color = i === 0 ? TEAL : CORAL;
+        return (
+          <g key={g.group}>
+            <line x1={cx} x2={cx} y1={scaleY(g.max)} y2={scaleY(g.q3)} stroke={color} strokeWidth={1.5} />
+            <line x1={cx} x2={cx} y1={scaleY(g.q1)} y2={scaleY(g.min)} stroke={color} strokeWidth={1.5} />
+            <line x1={cx - 14} x2={cx + 14} y1={scaleY(g.max)} y2={scaleY(g.max)} stroke={color} strokeWidth={1.5} />
+            <line x1={cx - 14} x2={cx + 14} y1={scaleY(g.min)} y2={scaleY(g.min)} stroke={color} strokeWidth={1.5} />
+            <rect x={cx - boxW / 2} y={scaleY(g.q3)} width={boxW} height={scaleY(g.q1) - scaleY(g.q3)}
+              fill={color} fillOpacity={0.15} stroke={color} strokeWidth={1.5} />
+            <line x1={cx - boxW / 2} x2={cx + boxW / 2} y1={scaleY(g.median)} y2={scaleY(g.median)} stroke={color} strokeWidth={2.5} />
+            <text x={cx} y={H - 6} textAnchor="middle" fontSize={12} fill={INK} fontFamily="Georgia, serif" fontWeight={600}>{g.group}</text>
+          </g>
+        );
+      })}
+      <text x={16} y={H / 2} textAnchor="middle" fontSize={11} fill={MUTED} fontFamily="ui-monospace, monospace"
+        transform={`rotate(-90 16 ${H / 2})`}>age (yrs)</text>
+    </svg>
+  );
+}
+
+function Dashboard() {
+  return (
+    <div style={{ background: "#eee9dd", minHeight: "100%", padding: "28px 20px" }}>
+      <div style={{ maxWidth: 900, margin: "0 auto" }}>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 4 }}>
+          <HeartIcon size={22} />
+          <span style={{ fontFamily: "ui-monospace, monospace", fontSize: 12, letterSpacing: "0.1em", color: MUTED, textTransform: "uppercase" }}>
+            Task 2 · Exploratory Data Analysis
+          </span>
+        </div>
+        <h1 style={{ fontFamily: "Georgia, serif", fontSize: 34, color: INK, margin: "4px 0 4px", fontWeight: 700 }}>
+          Heart Disease UCI — EDA Dashboard
+        </h1>
+        <p style={{ color: MUTED, fontSize: 14, margin: "0 0 24px", maxWidth: 620 }}>
+          Cleveland Clinic dataset (id=45, UCI ML Repository) — 297 patients after cleaning, 14 clinical variables.
+          Every chart below is built from your actual notebook output.
+        </p>
+
+        <div style={{ display: "flex", gap: 12, marginBottom: 34, flexWrap: "wrap" }}>
+          <StatCard icon={DbIcon} label="Patients" value="297" sub="rows after cleaning" />
+          <StatCard icon={ActivityIcon} label="Variables" value="14" sub="13 features + target" />
+          <StatCard icon={UsersIcon} label="Disease rate" value="46%" sub="137 of 297 positive" />
+          <StatCard icon={AlertIcon} label="Missing values" value="6" sub="in ca (4) & thal (2)" />
+        </div>
+
+        <SectionLabel n="01" title="Hypothesis test: age vs. disease status" />
+        <div style={{ background: INK, borderRadius: 4, padding: "20px 24px", marginBottom: 34, display: "flex", gap: 28, alignItems: "center", flexWrap: "wrap" }}>
+          <FlaskIcon size={26} color={PAPER} />
+          <div style={{ flex: 1, minWidth: 240 }}>
+            <div style={{ color: PAPER, fontFamily: "Georgia, serif", fontSize: 15, marginBottom: 4 }}>
+              Independent samples t-test — <span style={{ color: "#9fd3cb" }}>H₀: mean age is equal across groups</span>
+            </div>
+            <div style={{ color: "#a8a296", fontSize: 13 }}>scipy.stats.ttest_ind(group0, group1)</div>
+          </div>
+          <div style={{ display: "flex", gap: 22 }}>
+            {[["t-statistic", "-4.00"], ["p-value", "7.86e-05"], ["df", "295"]].map(([k, v]) => (
+              <div key={k} style={{ textAlign: "center" }}>
+                <div style={{ fontFamily: "ui-monospace, monospace", fontSize: 20, color: "#9fd3cb", fontWeight: 700 }}>{v}</div>
+                <div style={{ fontSize: 10, color: "#a8a296", textTransform: "uppercase", letterSpacing: "0.06em" }}>{k}</div>
+              </div>
+            ))}
+          </div>
+          <div style={{ background: "#2d6a63", color: PAPER, fontSize: 11, fontWeight: 700, padding: "5px 10px", borderRadius: 3, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+            p &lt; 0.05 · significant
+          </div>
+        </div>
+        <p style={{ color: MUTED, fontSize: 13, marginTop: -22, marginBottom: 34, maxWidth: 620 }}>
+          Result: reject H₀. Patients with heart disease are significantly older on average than those without (negative t reflects group0 &lt; group1).
+        </p>
+
+        <SectionLabel n="02" title="Age distribution by disease status" />
+        <div style={{ background: PAPER, border: `1px solid ${LINE}`, borderRadius: 4, padding: "20px 10px", marginBottom: 34, display: "flex", justifyContent: "center" }}>
+          <AgeBoxplot />
+        </div>
+
+        <SectionLabel n="03" title="Disease prevalence by sex" />
+        <div style={{ background: PAPER, border: `1px solid ${LINE}`, borderRadius: 4, padding: "20px", marginBottom: 34 }}>
+          <ResponsiveContainer width="100%" height={220}>
+            <BarChart data={sexDisease} barGap={6}>
+              <CartesianGrid strokeDasharray="3 3" stroke={LINE} vertical={false} />
+              <XAxis dataKey="sex" tick={{ fontSize: 12, fill: INK }} axisLine={{ stroke: LINE }} tickLine={false} />
+              <YAxis tick={{ fontSize: 11, fill: MUTED }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 4, border: `1px solid ${LINE}` }} />
+              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Bar dataKey="NoDisease" name="No Disease" fill={TEAL} radius={[2, 2, 0, 0]} />
+              <Bar dataKey="Disease" name="Disease" fill={CORAL} radius={[2, 2, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+          <p style={{ color: MUTED, fontSize: 12, marginTop: 6 }}>
+            Chi-square test on this table (sex × target) is the natural next hypothesis test — categorical vs categorical.
+          </p>
+        </div>
+
+        <SectionLabel n="04" title="Chest pain type distribution" />
+        <div style={{ background: PAPER, border: `1px solid ${LINE}`, borderRadius: 4, padding: "20px", marginBottom: 34, display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
+          <ResponsiveContainer width={220} height={220}>
+            <PieChart>
+              <Pie data={cpTypes} dataKey="value" nameKey="name" innerRadius={45} outerRadius={85} paddingAngle={2}>
+                {cpTypes.map((_, i) => (
+                  <Cell key={i} fill={[TEAL, "#5a9089", CORAL, "#d98a78"][i % 4]} />
+                ))}
+              </Pie>
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 4 }} />
+            </PieChart>
+          </ResponsiveContainer>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            {cpTypes.map((c, i) => (
+              <div key={c.name} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, fontSize: 13, color: INK }}>
+                <div style={{ width: 10, height: 10, borderRadius: 2, background: [TEAL, "#5a9089", CORAL, "#d98a78"][i % 4] }} />
+                {c.name} <span style={{ color: MUTED, marginLeft: "auto" }}>{c.value}</span>
+              </div>
+            ))}
+            <p style={{ color: MUTED, fontSize: 12, marginTop: 10 }}>
+              Asymptomatic chest pain is the most common category yet carries the highest disease rate — worth flagging as a pattern to investigate further.
+            </p>
+          </div>
+        </div>
+
+        <SectionLabel n="05" title="Correlation strength with target (real values)" />
+        <div style={{ background: PAPER, border: `1px solid ${LINE}`, borderRadius: 4, padding: "20px", marginBottom: 34 }}>
+          <ResponsiveContainer width="100%" height={400}>
+            <BarChart data={corrWithTarget} layout="vertical" margin={{ left: 10 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={LINE} horizontal={false} />
+              <XAxis type="number" domain={[-0.5, 0.6]} tick={{ fontSize: 11, fill: MUTED }} axisLine={{ stroke: LINE }} tickLine={false} />
+              <YAxis type="category" dataKey="var" tick={{ fontSize: 12, fill: INK }} width={110} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 4 }} />
+              <Bar dataKey="corr" radius={[0, 3, 3, 0]}>
+                {corrWithTarget.map((d, i) => (
+                  <Cell key={i} fill={d.corr >= 0 ? CORAL : TEAL} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+
+        <SectionLabel n="06" title="Data issues to address" />
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 20 }}>
+          {dataIssues.map((d) => (
+            <div key={d.title} style={{ background: PAPER, border: `1px solid ${LINE}`, borderRadius: 4, padding: "14px 16px" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                <AlertIcon size={14} color={CORAL} />
+                <span style={{ fontFamily: "Georgia, serif", fontWeight: 700, fontSize: 13.5, color: INK }}>{d.title}</span>
+              </div>
+              <p style={{ fontSize: 12.5, color: MUTED, margin: 0, lineHeight: 1.5 }}>{d.detail}</p>
+            </div>
+          ))}
+        </div>
+
+        <p style={{ textAlign: "center", color: MUTED, fontSize: 11, marginTop: 30, fontFamily: "ui-monospace, monospace" }}>
+          generated from your EDA session · all figures pulled from your df output
+        </p>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<Dashboard />);
+</script>
+</body>
+</html>
